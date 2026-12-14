@@ -9,6 +9,8 @@ on:
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: sqlite:///./test_ci.db
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python
@@ -22,7 +24,7 @@ jobs:
       - name: Run PyTest Suite
         run: |
           cd backend
-          pytest -v
+          python -m pytest -v
 
   frontend-typecheck:
     runs-on: ubuntu-latest
