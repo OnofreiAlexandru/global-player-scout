@@ -10,6 +10,46 @@ import {
 const API_BASE = "http://127.0.0.1:8000/api";
 
 export const api = {
+
+  async createPlayer(payload: {
+    name: string;
+    age: number;
+    nationality: string;
+    position: string;
+    market_value_eur_m: number;
+    team_name: string;
+    league: string;
+    subattributes: Record<string, number>;
+  }): Promise<Player> {
+    const res = await fetch(`${API_BASE}/players`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new Error("Eroare la crearea jucătorului.");
+    }
+    return res.json();
+  },
+
+  async deletePlayer(playerId: number): Promise<void> {
+    const res = await fetch(`${API_BASE}/players/${playerId}`, { method: "DELETE" });
+    if (!res.ok) {
+      throw new Error("Eroare la ștergerea jucătorului.");
+    }
+  },
+
+  async updateWatchlistNote(playerId: number, notes: string): Promise<void> {
+    const res = await fetch(`${API_BASE}/watchlist/${playerId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ notes }),
+    });
+    if (!res.ok) {
+      throw new Error("Eroare la salvarea notiței.");
+    }
+  },
+  
   async getPlayers(): Promise<Player[]> {
     const res = await fetch(`${API_BASE}/players`);
     return res.json();

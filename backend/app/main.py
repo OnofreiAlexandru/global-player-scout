@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .database import engine, Base, get_db, SessionLocal
-from .models import Player, Tactic, Watchlist
+from .models import Base, Team, Player, PlayerAttributes, Tactic, Watchlist
 from .seed import seed_database, SUBATTRIBUTE_KEYS
 from .analytics import compute_zscore_similarity, compute_tactical_fit, analyze_squad_gaps
 from .charts import generate_main_radar, generate_subattributes_chart
@@ -210,6 +210,85 @@ def delete_watchlist(player_id: int, db: Session = Depends(get_db)):
         db.delete(entry)
         db.commit()
     return {"message": "Șters din watchlist."}
+
+# --- CRUD JUCĂTORI & WATCHLIST NOTES ---
+
+class PlayerCreateRequest(BaseModel):
+    name: str
+    age: int
+    nationality: str
+    position: str
+    market_value_eur_m: float
+    team_name: str
+    league: str = "Custom League"
+    country: str = "International"
+    subattributes: dict[str, int]
+
+
+class WatchlistNoteUpdate(BaseModel):
+    notes: str
+
+
+@app.post("/api/players")
+def create_player(payload: PlayerCreateRequest, db: Session = Depends(get_db)):
+    # Caută echipa sau o creează automat dacă nu există
+    team = db.query(Team).filter(Team.name.ilike(payload.team_name.strip())).first()
+    if not team:
+        team = Team(
+            name=payload.team_name.strip(),
+            league=payload.league.strip() or "Custom League",
+            country=payload.country.strip() or "International",
+        )
+        db.add(team)
+        db.flush()
+
+    new_player = Player(
+        name=payload.name.strip(),
+        age=payload.age,
+        nationality=payload.nationality.strip(),
+        position=payload.position.strip().upper(),
+        market_value_eur_m=payload.market_value_eur_m,
+        team_id=team.id,
+    )
+    db.add(new_player)
+    db.flush()
+
+    attr_values = {
+        key: max(1, min(99, int(payload.subattributes.get(key, 75))))
+        for key in SUBATTRIBUTE_KEYS
+    }
+    player_attrs = PlayerAttributes(player_id=new_player.id, **attr_values)
+    db.add(player_attrs)
+    db.commit()
+    db.refresh(new_player)
+
+    tactics = db.query(Tactic).all()
+    return serialize_player(new_player, tactics)
+
+
+@app.delete("/api/players/{player_id}")
+def delete_player(player_id: int, db: Session = Depends(get_db)):
+    player = db.query(Player).filter(Player.id == player_id).first()
+    if not player:
+        raise HTTPException(status_code=404, detail="Jucătorul nu a fost găsit.")
+
+    db.query(Watchlist).filter(Watchlist.player_id == player_id).delete()
+    if player.attributes:
+        db.delete(player.attributes)
+    db.delete(player)
+    db.commit()
+    return {"status": "deleted", "player_id": player_id}
+
+
+@app.patch("/api/watchlist/{player_id}")
+def update_watchlist_note(player_id: int, payload: WatchlistNoteUpdate, db: Session = Depends(get_db)):
+    entry = db.query(Watchlist).filter(Watchlist.player_id == player_id).first()
+    if not entry:
+        raise HTTPException(status_code=404, detail="Jucătorul nu este în Watchlist.")
+
+    entry.notes = payload.notes.strip()
+    db.commit()
+    return {"status": "updated", "player_id": player_id, "notes": entry.notes}
 
 
 @app.get("/api/export-pdf/{player_id}")

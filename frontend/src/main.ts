@@ -7,7 +7,7 @@ let watchlist: WatchlistEntry[] = [];
 let currentScout: ScoutResponse | null = null;
 let activeCompareId: number | null = null;
 let chartMode: "radar" | "subattributes" = "radar";
-let activeTab: "scout" | "squad" | "watchlist" = "scout";
+let activeTab: "scout" | "squad" | "watchlist" | "add" = "scout";
 
 // Starea pentru Squad Gap Analysis
 let selectedSquadIds: Set<number> = new Set([1, 10, 12, 15]); // Preselectat: Haaland, Pedri, Rodri, Saliba
@@ -35,6 +35,7 @@ function renderShell() {
         <button id="tab-scout" class="px-4 py-2 rounded-lg text-sm font-semibold transition">Scouting & Tactici</button>
         <button id="tab-squad" class="px-4 py-2 rounded-lg text-sm font-semibold transition">Squad Gap Analysis</button>
         <button id="tab-watchlist" class="px-4 py-2 rounded-lg text-sm font-semibold transition">Watchlist (<span id="wl-count">${watchlist.length}</span>)</button>
+        <button id="tab-add" class="px-4 py-2 rounded-lg text-sm font-semibold transition">+ Adaugă Jucător</button>
       </nav>
     </header>
     <main id="tab-content"></main>
@@ -43,18 +44,19 @@ function renderShell() {
   document.getElementById("tab-scout")!.onclick = () => switchTab("scout");
   document.getElementById("tab-squad")!.onclick = () => switchTab("squad");
   document.getElementById("tab-watchlist")!.onclick = () => switchTab("watchlist");
+  document.getElementById("tab-add")!.onclick = () => switchTab("add");
   updateTabButtons();
   renderActiveTab();
 }
 
-function switchTab(tab: "scout" | "squad" | "watchlist") {
+function switchTab(tab: "scout" | "squad" | "watchlist" | "add") {
   activeTab = tab;
   updateTabButtons();
   renderActiveTab();
 }
 
 function updateTabButtons() {
-  (["scout", "squad", "watchlist"] as const).forEach((t) => {
+  (["scout", "squad", "watchlist", "add"] as const).forEach((t) => {
     const btn = document.getElementById(`tab-${t}`)!;
     btn.className =
       t === activeTab
@@ -65,11 +67,201 @@ function updateTabButtons() {
   if (countEl) countEl.textContent = String(watchlist.length);
 }
 
+const SUBATTRIBUTE_GROUPS: { title: string; items: { key: string; label: string }[] }[] = [
+  {
+    title: "Pace (Viteză)",
+    items: [
+      { key: "acceleration", label: "Acceleration" },
+      { key: "sprint_speed", label: "Sprint Speed" },
+      { key: "agility", label: "Agility" },
+    ],
+  },
+  {
+    title: "Shooting (Finalizare)",
+    items: [
+      { key: "finishing", label: "Finishing" },
+      { key: "shot_power", label: "Shot Power" },
+      { key: "long_shots", label: "Long Shots" },
+    ],
+  },
+  {
+    title: "Passing (Pase)",
+    items: [
+      { key: "vision", label: "Vision" },
+      { key: "short_passing", label: "Short Passing" },
+      { key: "long_passing", label: "Long Passing" },
+    ],
+  },
+  {
+    title: "Dribbling (Dribling)",
+    items: [
+      { key: "ball_control", label: "Ball Control" },
+      { key: "dribbling_skill", label: "Dribbling" },
+      { key: "composure", label: "Composure" },
+    ],
+  },
+  {
+    title: "Defending (Apărare)",
+    items: [
+      { key: "interceptions", label: "Interceptions" },
+      { key: "standing_tackle", label: "Standing Tackle" },
+      { key: "defensive_awareness", label: "Def. Awareness" },
+    ],
+  },
+  {
+    title: "Physical (Fizic)",
+    items: [
+      { key: "stamina", label: "Stamina" },
+      { key: "strength", label: "Strength" },
+      { key: "aggression", label: "Aggression" },
+    ],
+  },
+];
+
+function renderAddPlayerTab(container: HTMLElement) {
+  container.innerHTML = `
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <form id="addPlayerForm" class="lg:col-span-8 bg-slate-900 p-6 rounded-xl border border-slate-800">
+        <h2 class="text-xl font-bold text-emerald-400 mb-1">Adaugă Jucător Nou în PostgreSQL</h2>
+        <p class="text-xs text-slate-400 mb-5">Jucătorul va fi salvat persistent în baza de date și inclus imediat în motorul de similitudine 18D.</p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Nume complet *</label>
+            <input name="name" required placeholder="ex: Lamine Yamal" class="w-full bg-slate-800 text-white px-3 py-2 rounded-lg border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Echipă *</label>
+            <input name="team_name" required placeholder="ex: FC Barcelona" class="w-full bg-slate-800 text-white px-3 py-2 rounded-lg border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Ligă</label>
+            <input name="league" value="La Liga" class="w-full bg-slate-800 text-white px-3 py-2 rounded-lg border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Poziție *</label>
+            <select name="position" class="w-full bg-slate-800 text-white px-3 py-2 rounded-lg border border-slate-700 text-sm">
+              <option value="ST">ST (Atacant)</option>
+              <option value="LW">LW (Extremă Stânga)</option>
+              <option value="RW">RW (Extremă Dreapta)</option>
+              <option value="CAM">CAM (Mijlocaș Ofensiv)</option>
+              <option value="CM">CM (Mijlocaș Central)</option>
+              <option value="CDM">CDM (Mijlocaș Defensiv)</option>
+              <option value="CB">CB (Fundaș Central)</option>
+              <option value="LB">LB (Fundaș Stânga)</option>
+              <option value="RB">RB (Fundaș Dreapta)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Vârstă *</label>
+            <input name="age" type="number" min="15" max="45" value="21" required class="w-full bg-slate-800 text-white px-3 py-2 rounded-lg border border-slate-700 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Valoare piață (€M) *</label>
+            <input name="market_value_eur_m" type="number" step="0.5" min="0.5" value="65" required class="w-full bg-slate-800 text-white px-3 py-2 rounded-lg border border-slate-700 text-sm" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs text-slate-400 mb-1">Naționalitate *</label>
+            <input name="nationality" required placeholder="ex: Spain" class="w-full bg-slate-800 text-white px-3 py-2 rounded-lg border border-slate-700 text-sm" />
+          </div>
+        </div>
+
+        <h3 class="text-sm font-bold uppercase text-blue-300 mb-3">Cele 18 Sub-atribute (1 - 99)</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+          ${SUBATTRIBUTE_GROUPS.map(
+            (grp) => `
+            <div class="bg-slate-950 p-3 rounded-lg border border-slate-800">
+              <p class="text-xs font-bold text-slate-300 mb-2">${grp.title}</p>
+              <div class="space-y-2">
+                ${grp.items
+                  .map(
+                    (it) => `
+                    <div class="flex items-center justify-between gap-2">
+                      <label class="text-xs text-slate-400">${it.label}</label>
+                      <input type="number" min="1" max="99" value="78" data-sub-key="${it.key}"
+                             class="sub-attr-input w-16 bg-slate-800 text-white text-center text-xs py-1 rounded border border-slate-700" />
+                    </div>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          ).join("")}
+        </div>
+
+        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 px-4 rounded-lg transition">
+          Salvează Jucătorul în Baza de Date
+        </button>
+      </form>
+
+      <div class="lg:col-span-4 bg-slate-900 p-6 rounded-xl border border-slate-800">
+        <h3 class="text-lg font-bold text-slate-200 mb-3">Jucători în Baza de Date (${players.length})</h3>
+        <div class="space-y-2 max-h-[600px] overflow-y-auto pr-1">
+          ${players
+            .map(
+              (p) => `
+              <div class="bg-slate-800/70 p-3 rounded-lg flex justify-between items-center text-xs">
+                <div>
+                  <p class="font-bold text-white">${p.name} <span class="text-blue-400">(${p.position})</span></p>
+                  <p class="text-slate-400">${p.team} • €${p.market_value_eur_m}M</p>
+                </div>
+                <button data-del-player="${p.id}" class="del-player-btn text-red-400 hover:text-red-300 font-semibold px-2 py-1 rounded bg-slate-900">
+                  Șterge
+                </button>
+              </div>`
+            )
+            .join("")}
+        </div>
+      </div>
+    </div>
+  `;
+
+  const form = document.getElementById("addPlayerForm") as HTMLFormElement;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const subattributes: Record<string, number> = {};
+    document.querySelectorAll(".sub-attr-input").forEach((inp) => {
+      const el = inp as HTMLInputElement;
+      subattributes[el.dataset.subKey!] = Number(el.value);
+    });
+
+    const created = await api.createPlayer({
+      name: String(fd.get("name")),
+      team_name: String(fd.get("team_name")),
+      league: String(fd.get("league")),
+      position: String(fd.get("position")),
+      age: Number(fd.get("age")),
+      market_value_eur_m: Number(fd.get("market_value_eur_m")),
+      nationality: String(fd.get("nationality")),
+      subattributes,
+    });
+
+    players = await api.getPlayers();
+    selectedSquadIds.add(created.id);
+    switchTab("scout");
+    currentScout = await api.scoutPlayer(created.id, "ALL", tactics[0]?.id);
+    activeCompareId = currentScout.compared_with?.id ?? null;
+    renderScoutResults();
+  };
+
+  document.querySelectorAll(".del-player-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number((btn as HTMLElement).dataset.delPlayer);
+      await api.deletePlayer(id);
+      players = await api.getPlayers();
+      watchlist = await api.getWatchlist();
+      updateTabButtons();
+      renderAddPlayerTab(container);
+    });
+  });
+}
+
 function renderActiveTab() {
   const container = document.getElementById("tab-content")!;
   if (activeTab === "scout") renderScoutTab(container);
   else if (activeTab === "squad") renderSquadTab(container);
-  else renderWatchlistTab(container);
+  else if (activeTab === "watchlist") renderWatchlistTab(container);
+  else renderAddPlayerTab(container);
 }
 
 function renderScoutTab(container: HTMLElement) {
@@ -370,7 +562,7 @@ function renderSquadReport() {
 function renderWatchlistTab(container: HTMLElement) {
   container.innerHTML = `
     <div class="bg-slate-900 p-6 rounded-xl border border-slate-800">
-      <h2 class="text-xl font-bold text-amber-400 mb-4">Watchlist Persistent (Salvat în PostgreSQL)</h2>
+      <h2 class="text-xl font-bold text-amber-400 mb-4">Watchlist Persistent & Notițe de Scouting (PostgreSQL)</h2>
       ${
         watchlist.length === 0
           ? `<p class="text-slate-400 text-sm">Nu ai salvat încă niciun jucător în baza de date.</p>`
@@ -378,13 +570,29 @@ function renderWatchlistTab(container: HTMLElement) {
               ${watchlist
                 .map(
                   (item) => `
-                  <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 flex justify-between items-start">
+                  <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 flex flex-col justify-between gap-3">
                     <div>
-                      <p class="font-bold text-lg text-white">${item.player.name}</p>
-                      <p class="text-xs text-slate-400">${item.player.team} • ${item.player.position} • €${item.player.market_value_eur_m}M</p>
-                      <a href="${api.getPdfDownloadUrl(item.player.id)}" target="_blank" class="inline-block mt-2 text-xs text-emerald-400 hover:underline">Exportă PDF &rarr;</a>
+                      <div class="flex justify-between items-start">
+                        <div>
+                          <p class="font-bold text-lg text-white">${item.player.name}</p>
+                          <p class="text-xs text-slate-400">${item.player.team} • ${item.player.position} • €${item.player.market_value_eur_m}M</p>
+                        </div>
+                        <button data-del-id="${item.player.id}" class="del-wl-btn text-xs text-red-400 hover:text-red-300 font-semibold">Șterge</button>
+                      </div>
+
+                      <div class="mt-3">
+                        <label class="block text-xs text-slate-400 mb-1">Observații Scout:</label>
+                        <textarea id="note-input-${item.player.id}" rows="2" placeholder="Adaugă observații tactice sau de transfer..."
+                          class="w-full bg-slate-900 text-slate-200 text-xs p-2 rounded-lg border border-slate-700">${item.notes || ""}</textarea>
+                      </div>
                     </div>
-                    <button data-del-id="${item.player.id}" class="del-wl-btn text-xs text-red-400 hover:text-red-300 font-semibold">Șterge</button>
+
+                    <div class="flex justify-between items-center pt-1">
+                      <a href="${api.getPdfDownloadUrl(item.player.id)}" target="_blank" class="text-xs text-emerald-400 hover:underline">Exportă PDF &rarr;</a>
+                      <button data-save-note-id="${item.player.id}" class="save-note-btn text-xs bg-blue-600 hover:bg-blue-500 text-white font-semibold px-3 py-1.5 rounded-lg">
+                        Salvează Notița
+                      </button>
+                    </div>
                   </div>`
                 )
                 .join("")}
@@ -392,6 +600,18 @@ function renderWatchlistTab(container: HTMLElement) {
       }
     </div>
   `;
+
+  document.querySelectorAll(".save-note-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = Number((btn as HTMLElement).dataset.saveNoteId);
+      const textarea = document.getElementById(`note-input-${id}`) as HTMLTextAreaElement;
+      await api.updateWatchlistNote(id, textarea.value);
+      (btn as HTMLButtonElement).textContent = "Salvat!";
+      setTimeout(() => {
+        (btn as HTMLButtonElement).textContent = "Salvează Notița";
+      }, 1500);
+    });
+  });
 
   document.querySelectorAll(".del-wl-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
