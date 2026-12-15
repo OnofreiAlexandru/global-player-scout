@@ -60,9 +60,25 @@ export const api = {
     return res.json();
   },
 
-  async scoutPlayer(playerId: number, group: string, tacticId?: number): Promise<ScoutResponse> {
-    const params = new URLSearchParams({ group });
-    if (tacticId) params.append("tactic_id", String(tacticId));
+  async scoutPlayer(
+    playerId: number,
+    position = "ALL",
+    tacticId?: number,
+    compareWithId?: number,
+    filters?: {
+      minBudget?: number;
+      maxBudget?: number;
+      minAge?: number;
+      maxAge?: number;
+    }
+  ): Promise<ScoutResponse> {
+    const params = new URLSearchParams({ position });
+    if (tacticId) params.set("tactic_id", String(tacticId));
+    if (compareWithId) params.set("compare_with_id", String(compareWithId));
+    if (filters?.minBudget && filters.minBudget > 0) params.set("min_budget", String(filters.minBudget));
+    if (filters?.maxBudget && filters.maxBudget > 0) params.set("max_budget", String(filters.maxBudget));
+    if (filters?.minAge && filters.minAge > 0) params.set("min_age", String(filters.minAge));
+    if (filters?.maxAge && filters.maxAge > 0) params.set("max_age", String(filters.maxAge));
     const res = await fetch(`${API_BASE}/scout/${playerId}?${params.toString()}`);
     return res.json();
   },

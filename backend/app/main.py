@@ -1,3 +1,6 @@
+from typing import Optional
+from contextlib import asynccontextmanager
+
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -96,24 +99,45 @@ def list_tactics(db: Session = Depends(get_db)):
 @app.get("/api/scout/{player_id}")
 def scout_player(
     player_id: int,
-    group: str = Query("ALL"),
-    tactic_id: int | None = Query(None),
+    position: str = Query(default="ALL"),
+    tactic_id: Optional[int] = Query(default=None),
+    compare_with_id: Optional[int] = Query(default=None),
+    min_budget: Optional[float] = Query(default=None),
+    max_budget: Optional[float] = Query(default=None),
+    min_age: Optional[int] = Query(default=None),
+    max_age: Optional[int] = Query(default=None),
     db: Session = Depends(get_db),
 ):
+    target = db.query(Player).filter(Player.id == player_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Jucătorul nu a fost găsit.")
+
     all_players = db.query(Player).all()
     tactics = db.query(Tactic).all()
-    target = next((p for p in all_players if p.id == player_id), None)
-    if not target:
-        raise HTTPException(status_code=404, detail="Jucătorul nu a fost găsit")
+    selected_tactic = (
+        db.query(Tactic).filter(Tactic.id == tactic_id).first()
+        if tactic_id
+        else (tactics[0] if tactics else None)
+    )
 
-    allowed_positions = POSITION_GROUPS.get(group)
-    candidates = [
-        p for p in all_players
-        if p.id != player_id and (not allowed_positions or p.position in allowed_positions)
-    ]
+    candidates = [p for p in all_players if p.id != target.id]
+
+    allowed_positions = POSITION_GROUPS.get(position.upper())
+    if allowed_positions:
+        candidates = [p for p in candidates if p.position.upper() in allowed_positions]
+    elif position and position.upper() != "ALL":
+        candidates = [p for p in candidates if p.position.upper() == position.upper()]
+
+    if min_budget is not None and min_budget > 0:
+        candidates = [p for p in candidates if p.market_value_eur_m >= min_budget]
+    if max_budget is not None and max_budget > 0:
+        candidates = [p for p in candidates if p.market_value_eur_m <= max_budget]
+    if min_age is not None and min_age > 0:
+        candidates = [p for p in candidates if p.age >= min_age]
+    if max_age is not None and max_age > 0:
+        candidates = [p for p in candidates if p.age <= max_age]
 
     matches = compute_zscore_similarity(target, candidates, all_players)
-    selected_tactic = next((t for t in tactics if t.id == tactic_id), None)
 
     formatted_matches = []
     for m in matches[:6]:
@@ -125,7 +149,6 @@ def scout_player(
             "selected_tactic_fit": tac_score,
         })
 
-    # Dacă e selectată o tactică, putem ordona fie după similitudine, fie păstrăm scorul vizibil
     compared_with = matches[0]["player"] if matches else None
     main_radar = generate_main_radar(target, compared_with) if compared_with else None
     sub_chart = generate_subattributes_chart(target, compared_with) if compared_with else None

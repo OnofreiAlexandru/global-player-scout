@@ -6,8 +6,13 @@ let tactics: Tactic[] = [];
 let watchlist: WatchlistEntry[] = [];
 let currentScout: ScoutResponse | null = null;
 let activeCompareId: number | null = null;
+let filterMinBudget: number | undefined = undefined;
+let filterMaxBudget: number | undefined = undefined;
+let filterMinAge: number | undefined = undefined;
+let filterMaxAge: number | undefined = undefined;
 let chartMode: "radar" | "subattributes" = "radar";
 let activeTab: "scout" | "squad" | "watchlist" | "add" = "scout";
+
 
 // Starea pentru Squad Gap Analysis
 let selectedSquadIds: Set<number> = new Set([1, 10, 12, 15]); // Preselectat: Haaland, Pedri, Rodri, Saliba
@@ -269,9 +274,9 @@ function renderScoutTab(container: HTMLElement) {
 
   container.innerHTML = `
     <div class="bg-slate-900 p-5 rounded-xl border border-slate-800 mb-6 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-      <div class="md:col-span-4">
+      <div class="md:col-span-3">
         <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">1. Jucător de referință</label>
-        <select id="playerSelect" class="w-full bg-slate-800 text-white px-3.5 py-2.5 rounded-lg border border-slate-700">
+        <select id="playerSelect" class="w-full bg-slate-800 text-white px-3 py-2.5 rounded-lg border border-slate-700 text-sm">
           ${players
             .map(
               (p) =>
@@ -281,9 +286,9 @@ function renderScoutTab(container: HTMLElement) {
         </select>
       </div>
 
-      <div class="md:col-span-3">
+      <div class="md:col-span-2">
         <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">2. Filtru poziție</label>
-        <select id="groupSelect" class="w-full bg-slate-800 text-white px-3.5 py-2.5 rounded-lg border border-slate-700">
+        <select id="groupSelect" class="w-full bg-slate-800 text-white px-3 py-2.5 rounded-lg border border-slate-700 text-sm">
           <option value="ALL">Toate pozițiile</option>
           <option value="FW">Atacanți (ST)</option>
           <option value="WING">Extreme (LW / RW)</option>
@@ -292,15 +297,35 @@ function renderScoutTab(container: HTMLElement) {
         </select>
       </div>
 
-      <div class="md:col-span-3">
-        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">3. Evaluare pe Tactică</label>
-        <select id="tacticSelect" class="w-full bg-slate-800 text-white px-3.5 py-2.5 rounded-lg border border-slate-700">
+      <div class="md:col-span-2">
+        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">3. Buget (€M)</label>
+        <div class="grid grid-cols-2 gap-1.5">
+          <input id="minBudgetFilter" type="number" min="0" step="5" placeholder="Min" value="${filterMinBudget ?? ""}"
+                 class="w-full bg-slate-800 text-white px-2.5 py-2.5 rounded-lg border border-slate-700 text-sm" />
+          <input id="maxBudgetFilter" type="number" min="1" step="5" placeholder="Max" value="${filterMaxBudget ?? ""}"
+                 class="w-full bg-slate-800 text-white px-2.5 py-2.5 rounded-lg border border-slate-700 text-sm" />
+        </div>
+      </div>
+
+      <div class="md:col-span-2">
+        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">4. Vârstă (ani)</label>
+        <div class="grid grid-cols-2 gap-1.5">
+          <input id="minAgeFilter" type="number" min="15" max="42" placeholder="Min" value="${filterMinAge ?? ""}"
+                 class="w-full bg-slate-800 text-white px-2.5 py-2.5 rounded-lg border border-slate-700 text-sm" />
+          <input id="maxAgeFilter" type="number" min="16" max="45" placeholder="Max" value="${filterMaxAge ?? ""}"
+                 class="w-full bg-slate-800 text-white px-2.5 py-2.5 rounded-lg border border-slate-700 text-sm" />
+        </div>
+      </div>
+
+      <div class="md:col-span-2">
+        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">5. Evaluare pe Tactică</label>
+        <select id="tacticSelect" class="w-full bg-slate-800 text-white px-3 py-2.5 rounded-lg border border-slate-700 text-sm">
           ${tactics.map((t) => `<option value="${t.id}">${t.name}</option>`).join("")}
         </select>
       </div>
 
-      <div class="md:col-span-2">
-        <button id="runScoutBtn" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2.5 px-4 rounded-lg transition">
+      <div class="md:col-span-1">
+        <button id="runScoutBtn" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-2.5 px-3 rounded-lg transition text-sm">
           Analizează
         </button>
       </div>
@@ -314,15 +339,26 @@ function renderScoutTab(container: HTMLElement) {
 }
 
 async function handleRunScout() {
-  const playerSelect = document.getElementById("playerSelect") as HTMLSelectElement | null;
-  const groupSelect = document.getElementById("groupSelect") as HTMLSelectElement | null;
-  const tacticSelect = document.getElementById("tacticSelect") as HTMLSelectElement | null;
+  const playerId = Number((document.getElementById("playerSelect") as HTMLSelectElement).value);
+  const group = (document.getElementById("groupSelect") as HTMLSelectElement).value;
+  const tacticId = Number((document.getElementById("tacticSelect") as HTMLSelectElement).value);
 
-  const pId = playerSelect ? Number(playerSelect.value) : players[0].id;
-  const group = groupSelect ? groupSelect.value : "ALL";
-  const tId = tacticSelect ? Number(tacticSelect.value) : tactics[0]?.id;
+  const minB = (document.getElementById("minBudgetFilter") as HTMLInputElement).value;
+  const maxB = (document.getElementById("maxBudgetFilter") as HTMLInputElement).value;
+  const minA = (document.getElementById("minAgeFilter") as HTMLInputElement).value;
+  const maxA = (document.getElementById("maxAgeFilter") as HTMLInputElement).value;
 
-  currentScout = await api.scoutPlayer(pId, group, tId);
+  filterMinBudget = minB ? Number(minB) : undefined;
+  filterMaxBudget = maxB ? Number(maxB) : undefined;
+  filterMinAge = minA ? Number(minA) : undefined;
+  filterMaxAge = maxA ? Number(maxA) : undefined;
+
+  currentScout = await api.scoutPlayer(playerId, group, tacticId, undefined, {
+    minBudget: filterMinBudget,
+    maxBudget: filterMaxBudget,
+    minAge: filterMinAge,
+    maxAge: filterMaxAge,
+  });
   activeCompareId = currentScout.compared_with?.id ?? null;
   renderScoutResults();
 }
